@@ -401,6 +401,12 @@ CREATE INDEX IF NOT EXISTS idx_ai_usage_ts ON ai_usage_logs(ts_utc);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_session ON ai_usage_logs(session_id, status);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_case ON ai_usage_logs(case_id, ts_utc);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_run ON ai_usage_logs(run_id);
+
+CREATE TABLE IF NOT EXISTS ingestion_checkpoints (
+    source TEXT PRIMARY KEY CHECK (source IN ('raw', 'masked')),
+    fingerprint TEXT NOT NULL,
+    processed_at TEXT NOT NULL
+);
 """
 
 

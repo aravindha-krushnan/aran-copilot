@@ -45,6 +45,13 @@ def run_degraded_fallback(
     eff_dispute_id = dispute_id.strip()
     eff_merchant_id = merchant_id.strip()
 
+    if not eff_case_id and any(
+        term in lowered for term in ("ring", "shared device", "shared subnet")
+    ):
+        message = "A case ID is required to verify the ring graph and similar cases."
+        missing_evidence.append(message)
+        sections.append(message)
+
     if eff_case_id:
         overview = tools.execute_tool("fraud_triage", "get_case_overview", {"case_id": eff_case_id})
         scores = tools.execute_tool("fraud_triage", "get_transaction_scores", {"case_id": eff_case_id})

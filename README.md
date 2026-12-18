@@ -93,6 +93,7 @@ Core variables (see [config.py](backend/app/config.py)):
 Optional AI Gateway variables (have safe defaults in `Settings`):
 - `OPENAI_BASE_URL`, `OPENAI_TIMEOUT_SECONDS` (`20.0`), `OPENAI_MAX_RETRIES` (`2`), `OPENAI_EMBEDDING_DIMENSIONS` (`1536`)
 - `AI_DAILY_BUDGET_USD` (`0.0` = unlimited), `AI_SESSION_BUDGET_USD` (`0.0`), `AI_ESTIMATED_CALL_RESERVE_USD` (`0.02`), `AI_UNKNOWN_MODEL_RESERVE_USD` (`0.0`), `AI_BLOCK_UNKNOWN_PRICING_UNDER_BUDGET` (`true`)
+- `INGESTION_POLL_INTERVAL_SECONDS` (`300`) and `INGESTION_STABILITY_SECONDS` (`2.0`) — polling interval and minimum quiet period before importing changed folders
 - `AI_PRICING_JSON` — optional JSON map overriding per-1M-token USD rates (`input_per_1m_usd`, `output_per_1m_usd`, `cached_input_per_1m_usd`)
 
 ### 2. Backend Setup (`backend/`)
@@ -125,6 +126,8 @@ npm install
 ## Running Locally
 
 ### Backend CLI Pipelines (Optional)
+
+The default backend app also polls `data/raw/` and `data/masked/` at startup and every 5 minutes. New raw records are extracted, masked, leak-checked, loaded into SQLite, and scored. A changed complete masked bundle is loaded and scored directly. The commands below remain useful for a one-time manual run.
 
 Run individual backend pipeline stages from `backend/`:
 
@@ -169,6 +172,12 @@ Open `http://localhost:5173` in your browser. Vite proxies `/api/*` requests to 
 .venv\Scripts\python.exe -m pytest -v
 .venv\Scripts\ruff.exe check .
 ```
+
+Run the optional live DeepEval quality gate from `backend/`:
+```powershell
+.venv\Scripts\python.exe -m pytest -v -s tests\test_golden_eval.py::test_deepeval_copilot_quality_gate
+```
+It loads `OPENAI_API_KEY` from the repository-root `.env`, makes real Copilot and judge-model API calls, and uses `OPENAI_MODEL` unless `DEEPEVAL_MODEL` is set.
 
 **Frontend (`frontend/`):**
 ```powershell

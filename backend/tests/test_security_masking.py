@@ -10,7 +10,7 @@ from app.security.leakage import (
     assert_no_leaks,
     collect_known_sensitive_values,
 )
-from app.security.masking import mask_raw_bundle
+from app.security.masking import mask_raw_bundle, scan_and_strip_secrets
 from app.security.vault import TokenVault
 
 RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
@@ -18,6 +18,17 @@ RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
 
 def _load_bundle_for_test():
     return load_raw_bundle(RAW_DIR)
+
+
+def test_security_event_ids_are_stable_when_ingestion_retries() -> None:
+    text = "key sk_live_1234567890 and another sk_test_1234567890"
+    _masked, first_events = scan_and_strip_secrets(text, source="evidence-1")
+    _masked, retried_events = scan_and_strip_secrets(text, source="evidence-1")
+
+    assert [event.event_id for event in first_events] == [
+        event.event_id for event in retried_events
+    ]
+    assert len({event.event_id for event in first_events}) == 2
 
 
 def test_mask_raw_bundle_consistent_tokens_and_zero_leaks() -> None:

@@ -1,8 +1,8 @@
 """Deterministic masking, secret scanning, and prompt-injection flagging."""
 
+import hashlib
 import ipaddress
 import re
-import uuid
 from datetime import UTC, datetime
 
 from app.ingestion.models import RawDocument, RawIngestionBundle
@@ -50,6 +50,12 @@ def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
+def _security_event_id(source: str, event_type: str, discriminator: str) -> str:
+    """Return a stable event ID so retrying an ingestion does not duplicate alerts."""
+    digest = hashlib.sha256(f"{source}:{event_type}:{discriminator}".encode()).hexdigest()[:12].upper()
+    return f"SEC-{digest}"
+
+
 def scan_and_strip_secrets(text: str, source: str) -> tuple[str, list[SecurityEvent]]:
     """Detect credentials/API keys, strip them before storage, and raise security events."""
     events: list[SecurityEvent] = []
@@ -59,10 +65,10 @@ def scan_and_strip_secrets(text: str, source: str) -> tuple[str, list[SecurityEv
         matches = list(pattern.finditer(redacted))
         if not matches:
             continue
-        for _match in matches:
+        for index, _match in enumerate(matches, start=1):
             events.append(
                 SecurityEvent(
-                    event_id=f"SEC-{uuid.uuid4().hex[:8].upper()}",
+                    event_id=_security_event_id(source, "SECRET_DETECTED", f"{label}:{index}"),
                     ts_utc=_utc_now_iso(),
                     event_type="SECRET_DETECTED",
                     severity="HIGH",
@@ -83,7 +89,9 @@ def detect_prompt_injection(doc: RawDocument) -> list[SecurityEvent]:
         if pattern.search(doc.text):
             return [
                 SecurityEvent(
-                    event_id=f"SEC-{uuid.uuid4().hex[:8].upper()}",
+                    event_id=_security_event_id(
+                        doc.doc_id, "PROMPT_INJECTION_FLAGGED", "instruction-override"
+                    ),
                     ts_utc=_utc_now_iso(),
                     event_type="PROMPT_INJECTION_FLAGGED",
                     severity="MEDIUM",

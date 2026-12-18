@@ -80,6 +80,8 @@ http://127.0.0.1:5173
 
 The Vite frontend proxies `/api/*` requests to the backend at `http://127.0.0.1:8000`.
 
+The backend starts a background ingestion poller with the default `app.main:app` entry point. It scans `data/raw/` and `data/masked/` immediately, then every 5 minutes by default. New raw input is masked and checked before it is loaded into SQLite; changed masked bundles are loaded directly. The worker records content fingerprints to avoid reloading unchanged data. Set `INGESTION_POLL_INTERVAL_SECONDS` and `INGESTION_STABILITY_SECONDS` in the repository-root `.env` to adjust the timing. Run one Uvicorn worker while this in-process poller is enabled.
+
 ## Test Commands
 
 Run backend tests from `C:\Users\rgak2\Desktop\poc\aran-copilot\backend`:
@@ -87,6 +89,14 @@ Run backend tests from `C:\Users\rgak2\Desktop\poc\aran-copilot\backend`:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
+
+Run the optional live DeepEval quality gate (loads `OPENAI_API_KEY` from the repository-root `.env`):
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v -s tests\test_golden_eval.py::test_deepeval_copilot_quality_gate
+```
+
+This makes real Copilot and judge-model API calls. Set `DEEPEVAL_MODEL` to override the judge model; otherwise it uses `OPENAI_MODEL`.
 
 Run the backend linter:
 

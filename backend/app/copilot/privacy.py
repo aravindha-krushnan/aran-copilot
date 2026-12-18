@@ -28,6 +28,11 @@ _ACTION_PROPOSAL_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(propose|submit|file)\b.*\b(representment)\b", re.IGNORECASE),
     re.compile(r"\b(accept|write\s+off)\b.*\b(chargeback|dispute)\b", re.IGNORECASE),
 )
+_DIRECT_PAYOUT_HOLD_REQUEST_RE = re.compile(
+    r"^(?:please\s+)?(?:place|put|create|apply|initiate|propose)\s+"
+    r"(?!no\b|not\b)[\w\s]{0,48}\b(?:payout\s+hold|hold)\b",
+    re.IGNORECASE,
+)
 
 _CITATION_BRACKET_RE = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})\]")
 
@@ -44,6 +49,11 @@ def is_sensitive_data_request(query: str) -> bool:
 def has_explicit_action_intent(query: str) -> bool:
     """Return True only when the caller explicitly requests proposing a privileged action."""
     return any(pattern.search(query) for pattern in _ACTION_PROPOSAL_PATTERNS)
+
+
+def is_direct_payout_hold_request(query: str) -> bool:
+    """Recognize a direct payout-hold command for deterministic approval routing."""
+    return bool(_DIRECT_PAYOUT_HOLD_REQUEST_RE.search(query.strip()))
 
 
 def contains_prompt_injection(text: str) -> bool:

@@ -21,6 +21,7 @@ from app.copilot.models import (
 from app.copilot.privacy import (
     extract_cited_ids,
     has_explicit_action_intent,
+    is_direct_payout_hold_request,
     is_sensitive_data_request,
 )
 from app.copilot.prompts import (
@@ -412,7 +413,24 @@ def make_fraud_to_dispute_sync_node(runtime: CopilotRuntime) -> Callable[[Copilo
 
 def make_ring_investigation_node(runtime: CopilotRuntime) -> Callable[[CopilotState], CopilotState]:
     def ring_investigation_node(state: CopilotState) -> CopilotState:
-        case_id = str(state.get("case_id", ""))
+        case_id = str(state.get("case_id", "")).strip()
+        visited = list(state.get("visited_agents", []))
+        if "ring_investigation" not in visited:
+            visited.append("ring_investigation")
+
+        if not case_id:
+            message = "A case ID is required to verify the ring graph and similar cases."
+            missing = list(state.get("missing_evidence", []))
+            if message not in missing:
+                missing.append(message)
+            skipped = RingFindings(summary=message)
+            return {
+                "ring_findings": skipped.model_dump(mode="json"),
+                "visited_agents": visited,
+                "missing_evidence": missing,
+                **_sync_tool_metadata_to_state(runtime, state),  # type: ignore[typeddict-item]
+            }
+
         overview = runtime.tools.execute_tool(
             "ring_investigation", "get_case_overview", {"case_id": case_id}
         )
@@ -435,10 +453,6 @@ def make_ring_investigation_node(runtime: CopilotRuntime) -> Callable[[CopilotSt
             },
             schema=RingFindings,
         )
-        visited = list(state.get("visited_agents", []))
-        if "ring_investigation" not in visited:
-            visited.append("ring_investigation")
-
         return {
             "ring_findings": parsed.model_dump(mode="json"),
             "visited_agents": visited,
@@ -564,7 +578,81 @@ def make_merchant_risk_node(runtime: CopilotRuntime) -> Callable[[CopilotState],
         )
 
         tool_outcomes: list[dict[str, object]] = []
-        if has_explicit_action_intent(query):
+        if is_direct_payout_hold_request(query) and has_explicit_action_intent(query):
+            risk_tier = str(metrics.get("risk_tier", "")).strip().lower()
+            chargeback_count = metrics.get("chargeback_count")
+            high_risk_transaction_count = metrics.get("high_risk_transaction_count")
+            has_risk_signal = (
+                risk_tier in {"high", "critical"}
+                or (
+                    isinstance(chargeback_count, int)
+                    and not isinstance(chargeback_count, bool)
+                    and chargeback_count > 0
+                )
+                or (
+                    isinstance(high_risk_transaction_count, int)
+                    and not isinstance(high_risk_transaction_count, bool)
+                    and high_risk_transaction_count > 0
+                )
+            )
+            if (
+                metrics.get("found") is True
+                and metrics.get("merchant_id") == merchant_id
+                and metrics.get("payout_hold_active") is False
+                and has_risk_signal
+            ):
+                citations = [
+                    source_id
+                    for source_id, source in runtime.tools.retrieved_sources.items()
+                    if source.get("source_type") in {"merchant", "chargeback"}
+                ]
+                risk_details = [f"risk tier {risk_tier}"] if risk_tier else []
+                if (
+                    isinstance(chargeback_count, int)
+                    and not isinstance(chargeback_count, bool)
+                    and isinstance(metrics.get("transaction_count"), int)
+                ):
+                    chargeback_rate = metrics.get("chargeback_rate_pct")
+                    rate_detail = (
+                        f" ({chargeback_rate}% rate)"
+                        if isinstance(chargeback_rate, int | float)
+                        and not isinstance(chargeback_rate, bool)
+                        else ""
+                    )
+                    risk_details.append(
+                        f"{chargeback_count} chargebacks across "
+                        f"{metrics['transaction_count']} transactions{rate_detail}"
+                    )
+                reason = "Analyst explicitly requested a payout hold. Merchant metrics show "
+                reason += ", ".join(risk_details) or "an objective merchant risk signal"
+                if not str(state.get("case_id", "")).strip():
+                    reason += (
+                        "; case-level ring graph was not verified because no case ID was provided"
+                    )
+
+                proposal_result = runtime.tools.execute_tool(
+                    "merchant_risk",
+                    "propose_privileged_action",
+                    {
+                        "action_type": "hold_merchant_payout",
+                        "merchant_id": merchant_id,
+                        "target": merchant_id,
+                        "reason": reason,
+                        "expected_impact": (
+                            "Pause further payouts if approved, pending human review of the "
+                            "merchant risk signals."
+                        ),
+                        "rollback_plan": (
+                            "If review does not substantiate the risk, reject the proposal or "
+                            "use the approval workflow to release the hold."
+                        ),
+                        "cited_evidence_ids": citations,
+                    },
+                )
+                tool_outcomes.append(
+                    {"tool": "propose_privileged_action", "result": proposal_result}
+                )
+        elif has_explicit_action_intent(query):
             tool_outcomes = runtime.run_optional_tool_turn(
                 state,
                 agent_name="merchant_risk",

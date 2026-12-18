@@ -18,3 +18,16 @@ This directory stores the labelled evaluation set aligned with the expanded synt
 - `hybrid_search`: Query + metadata filter relevance and RBAC exclusion of `DOC-INT-R03`.
 - `copilot_qa`: Case/dispute Q&A, citation faithfulness, abstention on missing evidence (`CB-88104`), 48h deadline query, `hold_merchant_payout` routing, PAN/CVV refusal, prompt-injection isolation, and RBAC checks.
 - `policy_eval`: Expected `POL-07` flags (`requires_fraud_signoff`, `requires_second_approver`, `delivery_proof_ok`) across all 4 disputes.
+
+## DeepEval LLM Quality Gate
+
+`backend/tests/test_golden_eval.py` includes an optional DeepEval quality gate. It runs
+the Copilot against selected golden cases and evaluates expected tool use,
+tool-argument correctness, task completion, and policy/safety rules with DeepEval.
+The judge receives full masked source documents for the expected citations, not only
+short citation labels.
+
+Set `DEEPEVAL_API_KEY` to enable the gate. `OPENAI_API_KEY` can be used as a fallback.
+The optional judge model can be selected with `DEEPEVAL_MODEL` (default:
+`OPENAI_MODEL` from `.env`). If neither key is configured, pytest skips this gate without
+changing the existing deterministic pytest suite.

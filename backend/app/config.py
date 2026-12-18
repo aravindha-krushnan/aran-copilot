@@ -61,6 +61,8 @@ class Settings(BaseSettings):
 
     db_path: Path = PROJECT_ROOT / "data" / "aranpay.db"
     vault_db_path: Path = PROJECT_ROOT / "data" / "vault.db"
+    ingestion_poll_interval_seconds: float = Field(default=300.0, gt=0.0)
+    ingestion_stability_seconds: float = Field(default=2.0, ge=0.0)
 
     @property
     def openai_configured(self) -> bool:

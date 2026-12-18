@@ -1,5 +1,6 @@
 """FastAPI entrypoint for the AranPay Copilot backend."""
 
+import asyncio
 import sqlite3
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
@@ -14,6 +15,7 @@ from app.approvals import ApprovalService
 from app.config import Settings, get_settings
 from app.copilot import CopilotService
 from app.gateway import AIGateway
+from app.ingestion.worker import IngestionWorker
 from app.search import EmbeddingProvider, HybridSearchService, OpenAIEmbeddingProvider
 from app.security.vault import TokenVault
 from app.store import OperationalRepository, connect_db, init_operational_schema
@@ -62,6 +64,7 @@ def create_app(
     chat_model: object | None = None,
     embedding_provider: EmbeddingProvider | None = None,
     forbidden_values: Iterable[str] = (),
+    enable_ingestion_worker: bool = False,
 ) -> FastAPI:
     """Create and configure the FastAPI application and service dependencies."""
     active_settings = settings or get_settings()
@@ -106,11 +109,27 @@ def create_app(
         principals=principals,
     )
 
+    ingestion_worker = None
+    if enable_ingestion_worker and str(target_db) != ":memory:":
+        worker_settings = active_settings.model_copy(
+            update={"db_path": Path(target_db), "vault_db_path": Path(target_vault)}
+        )
+        ingestion_worker = IngestionWorker(worker_settings)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        worker_task: asyncio.Task[None] | None = None
+        if ingestion_worker is not None:
+            worker_task = asyncio.create_task(
+                ingestion_worker.run(),
+                name="aranpay-ingestion-poller",
+            )
         try:
             yield
         finally:
+            if ingestion_worker is not None and worker_task is not None:
+                ingestion_worker.stop()
+                await worker_task
             vault.close()
             conn.close()
 
@@ -158,4 +177,4 @@ def create_app(
     return app
 
 
-app = create_app()
+app = create_app(enable_ingestion_worker=True)

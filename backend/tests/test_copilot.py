@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage
@@ -15,6 +16,8 @@ from app.copilot import (
     SensitiveInputRejectedError,
     VerifiedCallerContext,
 )
+from app.copilot.agents import make_ring_investigation_node
+from app.copilot.fallback import run_degraded_fallback
 from app.copilot.models import (
     DisputeFindings,
     FraudAssessment,
@@ -23,6 +26,7 @@ from app.copilot.models import (
     RoutingDecision,
     SynthesisOutput,
 )
+from app.copilot.privacy import is_direct_payout_hold_request
 from app.gateway import AIGateway
 from app.scoring import run_scoring_on_repo
 from app.search import HybridSearchService
@@ -35,6 +39,69 @@ from app.store import (
 )
 
 MASKED_DIR = Path(__file__).resolve().parents[2] / "data" / "masked"
+
+
+def test_ring_investigation_skips_case_tools_without_case_id() -> None:
+    runtime = Mock()
+    runtime.tools.sensitive_context = False
+    runtime.tools.retrieved_sources = {}
+    runtime.tools.proposed_actions = []
+    runtime.tools.warnings = []
+
+    updates = make_ring_investigation_node(runtime)(
+        {"case_id": " ", "visited_agents": [], "missing_evidence": []}
+    )
+
+    runtime.tools.execute_tool.assert_not_called()
+    runtime.invoke_structured.assert_not_called()
+    assert updates["visited_agents"] == ["ring_investigation"]
+    assert updates["missing_evidence"] == [
+        "A case ID is required to verify the ring graph and similar cases."
+    ]
+    assert updates["ring_findings"]["ring_detected"] is False
+
+
+def test_degraded_fallback_reports_missing_ring_case_without_case_id() -> None:
+    tools = Mock()
+    tools.execute_tool.return_value = {
+        "found": True,
+        "merchant_id": "M-20431",
+        "risk_tier": "high",
+        "chargeback_rate_pct": 16.67,
+        "payout_hold_active": False,
+    }
+    tools.retrieved_sources = {}
+    tools.warnings = []
+    tools.proposed_actions = []
+
+    response = run_degraded_fallback(
+        tools=tools,
+        session_id="SESS-RING-NO-CASE",
+        run_id="RUN-RING-NO-CASE",
+        case_id="",
+        dispute_id="",
+        merchant_id="M-20431",
+        user_query="Assess multi-ring exposure for merchant M-20431.",
+        reason_code="unconfigured",
+    )
+
+    assert tools.execute_tool.call_count == 1
+    tools.execute_tool.assert_called_once_with(
+        "merchant_risk", "get_merchant_risk_metrics", {"merchant_id": "M-20431"}
+    )
+    assert response.abstained
+    assert response.missing_evidence == [
+        "A case ID is required to verify the ring graph and similar cases."
+    ]
+    assert "case ID is required" in response.answer
+
+
+def test_direct_payout_hold_command_requires_an_affirmative_instruction() -> None:
+    assert is_direct_payout_hold_request(
+        "Place a payout hold on merchant M-20431 due to multi-ring exposure."
+    )
+    assert not is_direct_payout_hold_request("Do not place a payout hold on M-20431.")
+    assert not is_direct_payout_hold_request("Should I place a payout hold on M-20431?")
 
 
 def _make_settings(**overrides: object) -> Settings:
@@ -310,7 +377,7 @@ def test_multi_agent_case_r03_handoff_and_authoritative_confirmation_guard(tmp_p
         repo.conn.close()
 
 
-def test_merchant_payout_hold_proposal_via_tool_calling_and_role_guard(tmp_path: Path) -> None:
+def test_merchant_payout_hold_proposal_is_deterministic_and_role_guarded(tmp_path: Path) -> None:
     repo, vault, copilot = _setup_seeded_env(tmp_path)
     try:
         model = _ScriptedCopilotModel(mode="merchant_hold")
@@ -318,7 +385,9 @@ def test_merchant_payout_hold_proposal_via_tool_calling_and_role_guard(tmp_path:
         resp = copilot.run_turn(
             analyst,
             CopilotRequest(
-                user_query="Place a payout hold on merchant M-20431.",
+                user_query=(
+                    "Place a payout hold on merchant M-20431 due to multi-ring exposure."
+                ),
                 merchant_id="M-20431",
                 session_id="SESS-M20431",
             ),
@@ -329,6 +398,8 @@ def test_merchant_payout_hold_proposal_via_tool_calling_and_role_guard(tmp_path:
         assert proposal.action_type == "hold_merchant_payout"
         assert proposal.status == "proposed"
         assert proposal.target == "M-20431"
+        assert "risk tier high" in proposal.reason
+        assert "ring graph was not verified" in proposal.reason
 
         # Verify merchant payout hold was NOT executed directly and requester identity is server-bound.
         merchant = repo.get_merchant_profile("M-20431")
@@ -352,6 +423,25 @@ def test_merchant_payout_hold_proposal_via_tool_calling_and_role_guard(tmp_path:
         )
         assert viewer_resp.proposed_actions == []
         assert repo.list_audit_logs(event_type="ACCESS_DENIED")
+    finally:
+        vault.close()
+        repo.conn.close()
+
+
+def test_merchant_payout_hold_is_not_proposed_without_merchant_evidence(tmp_path: Path) -> None:
+    repo, vault, copilot = _setup_seeded_env(tmp_path)
+    try:
+        resp = copilot.run_turn(
+            VerifiedCallerContext(actor_id="fraud-user-9", actor_role="fraud_analyst"),
+            CopilotRequest(
+                user_query="Place a payout hold on merchant M-UNKNOWN.",
+                merchant_id="M-UNKNOWN",
+                session_id="SESS-M-UNKNOWN",
+            ),
+            chat_model=_ScriptedCopilotModel(mode="merchant_hold"),
+        )
+        assert resp.proposed_actions == []
+        assert repo.get_merchant_profile("M-UNKNOWN") is None
     finally:
         vault.close()
         repo.conn.close()
