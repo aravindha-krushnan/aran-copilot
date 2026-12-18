@@ -26,6 +26,7 @@ dev = [
     "pytest>=8.3.0",
     "httpx>=0.28.0",
     "ruff>=0.8.0",
+    "deepeval>=4.3.7",
 ]
 
 [tool.pytest.ini_options]
