@@ -31,12 +31,12 @@ All 6 source types created in realistic formats:
 - `data/raw/policies/POL-07.pdf` — chargeback representment policy (due date, signed delivery proof, fraud-ring sign-off, >20,000 INR dual approver).
 
 ### C. Local Extraction & Offline OCR (`backend/app/ingestion/`)
-- **Installed Windows Binary:** `UB-Mannheim.TesseractOCR` v5.4.0.20240606.
+- **OCR Engine:** RapidOCR (`rapidocr-onnxruntime` 1.4.4), pip-installed ONNX models; no system binary.
 - `backend/app/ingestion/models.py` — transient pre-masking Pydantic models (`RawTransaction`, `RawDeviceLog`, `RawChargeback`, `RawDocument`, `RawIngestionBundle`).
 - `backend/app/ingestion/extractors.py`:
   - CSV/JSONL parsers for transactions, device/IP logs, and chargebacks.
   - Python `email` parser for `.eml` headers (`From`, `To`, `Date`, `X-Origin-IP`, `Subject`) and body, flagged `untrusted_data=True`.
-  - `pymupdf` selectable text extractor for PDFs (`EV-0413.pdf`, `EV-0414.pdf`, `POL-07.pdf`) + 300 DPI `pytesseract` / `Pillow` OCR for images/scanned PDFs (`EV-0412.png`), raising `TesseractNotInstalledError` if the binary is absent.
+  - `pymupdf` selectable text extractor for PDFs (`EV-0413.pdf`, `EV-0414.pdf`, `POL-07.pdf`) + 300 DPI RapidOCR (via `Pillow`) for images/scanned PDFs (`EV-0412.png`), in `backend/app/ingestion/ocr.py`.
 
 ### D. Deterministic Masking, Token Vault & Zero-Leakage Gate (`backend/app/security/`)
 - `backend/app/security/models.py` — tokenised operational models and `SecurityEvent`.

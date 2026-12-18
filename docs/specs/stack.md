@@ -15,7 +15,7 @@
 | **LLM & Embeddings** | **OpenAI API** (`GPT-6 Luna` for chat via `.env` config, `text-embedding-3-small` for vectors) | Configured via `.env`; wrapped with a degraded-mode fallback when LLM is unreachable |
 | **Fraud Scoring** | **Deterministic Rule Engine + `scikit-learn` (`LogisticRegression`)** | Produces score + explicit reason codes (`NEW_DEVICE`, `SHARED_DEVICE`, `VELOCITY`, `BIN_CLUSTER`); 100% independent of LLM |
 | **Entity Graph / Ring Detection** | **NetworkX** | In-memory graph over `customer_id`, `merchant_id`, `card_token`/`bin`, `device_id`, `ip_token`, `subnet_token` (`SN-44B2`); exports nodes/edges for UI |
-| **Offline OCR & PDF Parsing** | **Tesseract OCR + `pytesseract` + `Pillow` + `PyMuPDF` (`pymupdf`)** | Extracts selectable PDF text directly (`EV-0413.pdf`, `EV-0414.pdf`, `POL-07.pdf`) and OCRs images/scanned PDFs (`EV-0412.png`) at 300 DPI locally before masking |
+| **Offline OCR & PDF Parsing** | **RapidOCR (`rapidocr-onnxruntime`) + `Pillow` + `PyMuPDF` (`pymupdf`)** | Extracts selectable PDF text directly (`EV-0413.pdf`, `EV-0414.pdf`, `POL-07.pdf`) and OCRs images/scanned PDFs (`EV-0412.png`) at 300 DPI locally before masking |
 | **Database & Token Vault** | **SQLite** (Python `sqlite3`, v3.50.4) | Single-file local persistence for operational tables, approval queue, audit logs, and an isolated token vault boundary |
 | **Hybrid Search** | **SQLite FTS5 (BM25) + `sqlite-vec` (Cosine) + RRF** | All-in-SQLite keyword + vector search combined via Reciprocal Rank Fusion (`k=60`) with metadata & RBAC filters |
 | **Frontend UI** | **React + TypeScript + Vite + ESLint + Tailwind CSS** | Custom chat panel (no `@assistant-ui/react`) + Case Queue, Ring Graph (`@xyflow/react` or SVG), Dispute Workbench, Approval Queue, Audit Log |
@@ -77,7 +77,7 @@ Hybrid search powers policy lookup, past-case similarity, and dispute evidence a
 | **SQLite + FTS5 + `sqlite-vec` over Postgres + Qdrant** | Single-node local concurrency; requires `sqlite-vec` binary wheel on Windows | Zero external DB containers needed for Phase 1; keeps keyword, vector, operational state, and audit logs simple and portable (target prod architecture swaps to Postgres/pgvector or Qdrant) |
 | **NetworkX over Neo4j** | In-memory only (rebuilt from SQLite on startup) | Instant ring detection (`R-03`) over `D-7F3A91` & `SN-44B2` with zero extra infra |
 | **Rules + `LogisticRegression` over LLM scoring** | Needs feature engineering & labelled training rows | Guarantees sub-millisecond deterministic scoring with explicit reason codes and zero LLM dependency on the scoring path |
-| **Offline Tesseract + `PyMuPDF` over cloud/LLM OCR** | Requires local `tesseract` system binary; handwritten signatures aren't transcribed | Keeps unmasked evidence (`EV-0412.png`, `EV-0414.pdf` with `sk_live_...`) 100% offline until masked; `pymupdf` avoids a separate Poppler install |
+| **Offline RapidOCR + `PyMuPDF` over cloud/LLM OCR** | Pip-installed ONNX models, no system binary; handwritten signatures aren't transcribed | Keeps unmasked evidence (`EV-0412.png`, `EV-0414.pdf` with `sk_live_...`) 100% offline until masked; `pymupdf` avoids a separate Poppler install |
 
 ---
 
@@ -99,7 +99,7 @@ aran-copilot/
 │   │   ├── main.py               # FastAPI app + endpoints
 │   │   ├── config.py             # Settings & env loading
 │   │   ├── security/             # Masking, token vault, secret scanner, RBAC, audit logger
-│   │   ├── ingestion/            # CSV, JSONL, PDF/PNG (PyMuPDF + Tesseract OCR), EML, policy PDFs
+│   │   ├── ingestion/            # CSV, JSONL, PDF/PNG (PyMuPDF + RapidOCR), EML, policy PDFs
 │   │   ├── scoring/              # Rule engine + LogisticRegression + NetworkX ring detector
 │   │   ├── search/               # SQLite FTS5 + sqlite-vec + RRF hybrid search
 │   │   ├── copilot/              # LangGraph agent, tools, case memory, prompt-injection guard

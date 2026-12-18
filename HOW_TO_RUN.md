@@ -5,7 +5,7 @@
 - Windows PowerShell
 - Python 3.12 or newer
 - Node.js 20 or newer
-- Tesseract OCR available on `PATH`
+- RapidOCR installed via backend dependencies (no system OCR binary needed)
 - An OpenAI API key in `aran-copilot/.env`
 
 ## Initial Setup

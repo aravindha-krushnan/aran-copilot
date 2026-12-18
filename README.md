@@ -32,7 +32,7 @@ aran-copilot/
 │   │   ├── approvals/    # POL-07 policy engine, dual-control lifecycle, simulator, audited unmask
 │   │   ├── copilot/      # LangGraph supervisor + 4 specialists, RBAC tools, privacy & degraded fallback
 │   │   ├── gateway/      # Centralized AI Gateway (settings, Decimal cost, budgets, LangSmith guard, callbacks)
-│   │   ├── ingestion/    # Local extractors (CSV, JSONL, EML, PDF, Tesseract OCR) & pipeline
+│   │   ├── ingestion/    # Local extractors (CSV, JSONL, EML, PDF, RapidOCR) & pipeline
 │   │   ├── security/     # TokenVault, deterministic masking, secret scanner, PII/PCI leakage guard
 │   │   ├── store/        # Operational SQLite schema, RBAC repository, ai_usage_logs, and masked loader
 │   │   ├── scoring/      # Rules-first fraud scorer, diagnostic ML baseline, NetworkX ring detection
@@ -67,11 +67,9 @@ aran-copilot/
 
 - **Python 3.12+** (tested on Python 3.14) and [`uv`](https://docs.astral.sh/uv/) (or `pip`)
 - **Node.js 20+** and **npm**
-- **Tesseract OCR** (system binary for offline image/scanned-PDF OCR — runs locally before masking):
-  - **Windows:** Install from UB-Mannheim Tesseract releases and add `C:\Program Files\Tesseract-OCR` to `PATH`
-  - **macOS:** `brew install tesseract`
-  - **Linux (Ubuntu/Debian):** `sudo apt install tesseract-ocr`
-  - *(Python wrappers `pytesseract`, `pillow`, and `pymupdf` are included in `pyproject.toml` / `requirements.txt`; `pymupdf` renders PDFs without needing Poppler.)*
+- **RapidOCR** (`rapidocr-onnxruntime`, pip-installed ONNX OCR for offline image/scanned-PDF OCR — runs locally before masking; no system binary needed):
+  - Installed automatically with the backend dependencies in `pyproject.toml` / `requirements.txt`
+  - *(`pillow` and `pymupdf` are also included; `pymupdf` renders PDFs without needing Poppler.)*
 - An **OpenAI API key** (configured in `.env`)
 
 ---
@@ -187,7 +185,7 @@ All raw inputs are invented synthetic records stored locally and masked **before
 - `transactions.csv` — 5 connected transactions (`T1`–`T5`) across `M-20431` and `M-20977`
 - `device_ip_logs.jsonl` — 7 device & IP log events (`D-7F3A91` ring + `D-19BB02` contrast)
 - `chargebacks.csv` — `CB-77812` linked to `T1` and `EV-0412|EV-0413|EV-0414`
-- `evidence/EV-0412.png` — courier delivery proof scan (read offline via Tesseract OCR; handwritten signature box `IMG-0412-SIG` is not transcribed)
+- `evidence/EV-0412.png` — courier delivery proof scan (read offline via RapidOCR; handwritten signature box `IMG-0412-SIG` is not transcribed)
 - `evidence/EV-0413.pdf` — order record `ORD-8841` (selectable text extracted locally via `pymupdf`)
 - `evidence/EV-0414.pdf` — merchant support note containing a seeded `sk_live_...` secret caught & stripped at ingestion
 - `complaints/complaint_CB-77812.eml` — customer complaint email with `X-Origin-IP` and a prompt-injection line treated strictly as data
@@ -199,7 +197,7 @@ All raw inputs are invented synthetic records stored locally and masked **before
 ## Current Status (Incremental Build)
 
 - **Step 1 (Complete):** Project skeleton, `.gitignore`, `backend/` FastAPI + `uv` + `requirements.txt` (`/api/health`), `frontend/` React + Vite + Tailwind + ESLint connected via `/api` proxy, and `data/raw/` populated in real source formats (`.csv`, `.jsonl`, `.eml`, `.png`, `.pdf`).
-- **Step 2 (Complete):** Local extraction (`pymupdf` + live Tesseract OCR on `EV-0412.png`), deterministic masking/pseudonymisation, secret scanner (`sk_live_...`), prompt-injection flagging, isolated `data/vault.db`, and generated `data/masked/` verified with zero-leak checks.
+- **Step 2 (Complete):** Local extraction (`pymupdf` + live RapidOCR on `EV-0412.png`), deterministic masking/pseudonymisation, secret scanner (`sk_live_...`), prompt-injection flagging, isolated `data/vault.db`, and generated `data/masked/` verified with zero-leak checks.
 - **Step 3 (Complete):** Operational SQLite store (`backend/app/store/`), causal fraud scoring + NetworkX ring detection (`backend/app/scoring/`), SQLite `FTS5` + `sqlite-vec` + RRF hybrid search (`backend/app/search/`), and centralized AI Gateway (`backend/app/gateway/`).
 - **Step 4 (Complete):** Privileged actions & POL-07 dual-approval lifecycle (`backend/app/approvals/`), multi-agent LangGraph Copilot (`backend/app/copilot/`), and server-authoritative HMAC-authenticated FastAPI endpoints (`backend/app/api/`).
 - **Step 5 (Complete):** React Analyst Console UI (`frontend/`) implemented across 4 vertical slices — Demo Identity Switcher (Dev Auth), Cases & accessible SVG Ring Graph + Entity Inspector + Audited Unmask Modal, case-scoped Copilot drawer with verified citation modal, Deadline-sorted Disputes + Hybrid Search + POL-07 Action Proposal form, Approvals lifecycle queue, authorized Security & AI Usage telemetry page, and scoped Merchant Portal.

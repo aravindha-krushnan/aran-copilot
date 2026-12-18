@@ -2,11 +2,7 @@
 
 from pathlib import Path
 
-import pytest
-
 from app.ingestion.extractors import (
-    TesseractNotInstalledError,
-    configure_tesseract,
     extract_chargebacks,
     extract_device_logs,
     extract_eml,
@@ -75,46 +71,15 @@ def test_extract_selectable_pdfs() -> None:
     assert "second approver" in pol07
 
 
-def test_extract_image_ocr_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    png_path = RAW_DIR / "evidence" / "EV-0412.png"
-    try:
-        configure_tesseract()
-        tesseract_present = True
-    except TesseractNotInstalledError:
-        tesseract_present = False
-
-    if tesseract_present:
-        text, method = extract_pdf_or_image(png_path)
-        assert method == "ocr"
-        assert "DL-55018822" in text
-        assert "Rohan Kapoor" in text
-    else:
-        with pytest.raises(TesseractNotInstalledError):
-            extract_pdf_or_image(png_path)
-
-        monkeypatch.setattr("app.ingestion.extractors.configure_tesseract", lambda: "tesseract")
-        monkeypatch.setattr(
-            "app.ingestion.extractors.pytesseract.image_to_string",
-            lambda _img: "Courier: FastLink Logistics   AWB: DL-55018822",
-        )
-        text, method = extract_pdf_or_image(png_path)
-        assert method == "ocr"
-        assert "DL-55018822" in text
+def test_extract_image_ocr_path() -> None:
+    text, method = extract_pdf_or_image(RAW_DIR / "evidence" / "EV-0412.png")
+    assert method == "ocr"
+    assert "DL-55018822" in text
+    assert "Rohan Kapoor" in text
+    assert "IMG-0412-SIG" in text
 
 
-def test_load_raw_bundle_with_ocr_stub_when_binary_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    try:
-        configure_tesseract()
-    except TesseractNotInstalledError:
-        monkeypatch.setattr("app.ingestion.extractors.configure_tesseract", lambda: "tesseract")
-        monkeypatch.setattr(
-            "app.ingestion.extractors.pytesseract.image_to_string",
-            lambda _img: (
-                "Courier: FastLink Logistics   AWB: DL-55018822\n"
-                "Delivered to: Rohan Kapoor, 14 MG Road, Pune 411001, +91 98220 77310"
-            ),
-        )
-
+def test_load_raw_bundle_runs_real_ocr() -> None:
     bundle = load_raw_bundle(RAW_DIR)
     assert len(bundle.transactions) == 18
     assert len(bundle.device_logs) == 24

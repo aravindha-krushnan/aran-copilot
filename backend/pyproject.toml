@@ -16,7 +16,7 @@ dependencies = [
     "networkx>=3.4.0",
     "sqlite-vec>=0.1.6",
     "numpy>=2.0.0",
-    "pytesseract>=0.3.13",
+    "rapidocr-onnxruntime>=1.4.4",
     "pillow>=11.0.0",
     "pymupdf>=1.25.0",
 ]

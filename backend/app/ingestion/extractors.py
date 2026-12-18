@@ -1,15 +1,13 @@
-"""Local extractors for CSV, JSONL, EML, PDF, and image (Tesseract OCR) sources."""
+"""Local extractors for CSV, JSONL, EML, PDF, and image (RapidOCR) sources."""
 
 import csv
 import json
-import shutil
 from email import policy as email_policy
 from email.parser import BytesParser
 from pathlib import Path
 from typing import Literal
 
 import pymupdf
-import pytesseract
 from PIL import Image
 
 from app.ingestion.models import (
@@ -19,34 +17,9 @@ from app.ingestion.models import (
     RawIngestionBundle,
     RawTransaction,
 )
+from app.ingestion.ocr import ocr_image
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tiff", ".tif"}
-WINDOWS_TESSERACT_CANDIDATES = (
-    Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
-    Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
-)
-
-
-class TesseractNotInstalledError(RuntimeError):
-    """Raised when image OCR is needed but the Tesseract binary is unavailable."""
-
-
-def configure_tesseract() -> str:
-    """Locate the Tesseract binary and configure pytesseract, or raise if missing."""
-    existing = shutil.which("tesseract")
-    if existing:
-        pytesseract.pytesseract.tesseract_cmd = existing
-        return existing
-
-    for candidate in WINDOWS_TESSERACT_CANDIDATES:
-        if candidate.is_file():
-            pytesseract.pytesseract.tesseract_cmd = str(candidate)
-            return str(candidate)
-
-    raise TesseractNotInstalledError(
-        "Tesseract OCR binary not found. Install it from UB-Mannheim Tesseract releases "
-        "and ensure 'C:\\Program Files\\Tesseract-OCR' is on PATH."
-    )
 
 
 def extract_transactions(csv_path: Path) -> list[RawTransaction]:
@@ -165,9 +138,8 @@ def extract_pdf_or_image(file_path: Path) -> tuple[str, Literal["pdf_text", "ocr
     ext = file_path.suffix.lower()
 
     if ext in IMAGE_EXTENSIONS:
-        configure_tesseract()
         with Image.open(file_path) as image:
-            text = pytesseract.image_to_string(image).strip()
+            text = ocr_image(image).strip()
         return text, "ocr"
 
     if ext == ".pdf":
@@ -181,10 +153,9 @@ def extract_pdf_or_image(file_path: Path) -> tuple[str, Literal["pdf_text", "ocr
                     pages.append(text)
                 else:
                     used_ocr = True
-                    configure_tesseract()
                     pix = page.get_pixmap(dpi=300)
                     image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                    pages.append(pytesseract.image_to_string(image).strip())
+                    pages.append(ocr_image(image).strip())
         finally:
             doc.close()
         return "\n".join(part for part in pages if part), ("ocr" if used_ocr else "pdf_text")

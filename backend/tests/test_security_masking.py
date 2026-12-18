@@ -4,11 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app.ingestion.extractors import (
-    TesseractNotInstalledError,
-    configure_tesseract,
-    load_raw_bundle,
-)
+from app.ingestion.extractors import load_raw_bundle
 from app.security.leakage import (
     SensitiveDataLeakError,
     assert_no_leaks,
@@ -19,31 +15,13 @@ from app.security.vault import TokenVault
 
 RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
 
-_EV_0412_SAMPLE_OCR = (
-    "FASTLINK LOGISTICS - DELIVERY PROOF\n"
-    "Courier: FastLink Logistics   AWB: DL-55018822\n"
-    "Created: 2026-11-11 10:15   Status: DELIVERED 2026-11-12 13:48\n"
-    "Delivered to: Rohan Kapoor, 14 MG Road, Pune 411001, +91 98220 77310\n"
-    "Signature captured: IMG-0412-SIG"
-)
 
-
-def _load_bundle_for_test(monkeypatch: pytest.MonkeyPatch):
-    try:
-        configure_tesseract()
-    except TesseractNotInstalledError:
-        monkeypatch.setattr("app.ingestion.extractors.configure_tesseract", lambda: "tesseract")
-        monkeypatch.setattr(
-            "app.ingestion.extractors.pytesseract.image_to_string",
-            lambda _img: _EV_0412_SAMPLE_OCR,
-        )
+def _load_bundle_for_test():
     return load_raw_bundle(RAW_DIR)
 
 
-def test_mask_raw_bundle_consistent_tokens_and_zero_leaks(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    raw_bundle = _load_bundle_for_test(monkeypatch)
+def test_mask_raw_bundle_consistent_tokens_and_zero_leaks() -> None:
+    raw_bundle = _load_bundle_for_test()
     vault = TokenVault(":memory:")
     try:
         masked = mask_raw_bundle(raw_bundle, vault)
